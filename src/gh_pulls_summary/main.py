@@ -577,8 +577,9 @@ def fetch_and_process_pull_requests(
             if diff is not None:
                 for line in diff.splitlines():
                     if line.startswith("+") and not line.startswith("+++"):
-                        matches = url_regex_compiled.findall(line)
-                        for match in matches:
+                        # group(0), not findall: findall yields tuples for multi-group patterns
+                        for m in url_regex_compiled.finditer(line):
+                            match = m.group(0)
                             url_text = (
                                 match.rstrip("/").split("/")[-1]
                                 if "/" in match
@@ -801,7 +802,11 @@ def generate_markdown_output(args):
             if not pr.rank:
                 return "z" * 100
             return pr.rank
-        return getattr(pr, key, "")
+        if key == "author":
+            key = "author_name"
+        value = getattr(pr, key, "")
+        # Synthetic JIRA rows have None/"" where PRs have str/int: sort empties first
+        return (0, "") if value is None or value == "" else (1, value)
 
     # Two-phase sort: first by PR number (ascending) for stable baseline,
     # then by the requested column (stable sort preserves PR number order for ties)
@@ -866,6 +871,12 @@ def main():
         sys.exit(1)
     except NetworkError as e:
         print(f"ERROR: Network error. {e}", file=sys.stderr)
+        sys.exit(1)
+    except LocalCheckoutError as e:
+        print(f"ERROR: Local checkout failed. {e}", file=sys.stderr)
+        sys.exit(1)
+    except ValueError as e:
+        print(f"ERROR: Invalid configuration. {e}", file=sys.stderr)
         sys.exit(1)
 
     # Get GitHub token from args or environment

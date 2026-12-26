@@ -7,6 +7,11 @@ import logging
 from gh_pulls_summary.common import ValidationError
 
 
+def escape_cell(text):
+    """Make text safe inside a Markdown table cell (no row/column breaks)."""
+    return " ".join(str(text).splitlines()).replace("|", r"\|")
+
+
 def parse_column_titles(args):
     """
     Parses custom column titles from command line arguments.
@@ -33,6 +38,10 @@ def parse_column_titles(args):
                     logging.warning(
                         f"Invalid column name '{col}' in --column-title. Valid columns: {', '.join(default_titles.keys())}"
                     )
+            else:
+                logging.warning(
+                    f"Ignoring --column-title '{entry}': expected the form column=Title."
+                )
     return {**default_titles, **custom_titles}
 
 
@@ -65,6 +74,7 @@ def create_markdown_table_header(titles, url_column, rank_column):
     Creates the markdown table header and separator rows.
     Returns a tuple of (header_row, separator_row).
     """
+    titles = {k: escape_cell(v) for k, v in titles.items()}
     header = f"| {titles['date']} | {titles['title']} | {titles['author']} | {titles['changes']} | {titles['approvals']} |"
     separator = "| --- | --- | --- | --- | --- |"
 
@@ -94,40 +104,50 @@ def create_markdown_table_row(pr, url_column, rank_column, jira_issues=None):
         jira_key = pr.jira_key
         if jira_issues and jira_key in jira_issues:
             jira_data = jira_issues[jira_key]
-            title_link = f"[{jira_data.title}]({jira_data.url})"
+            title_link = (
+                f"[{escape_cell(jira_data.title)}]({escape_cell(jira_data.url)})"
+            )
         else:
-            title_link = f"[{jira_key}]()"
+            title_link = f"[{escape_cell(jira_key)}]()"
         author_link = ""
         approvals_text = ""
         changes_text = ""
     else:
         # Regular PR entry
-        prefix = f"{pr.repo_name}: " if pr.repo_name else ""
-        title_link = f"{prefix}{pr.title} #[{pr.number}]({pr.url})"
+        prefix = f"{escape_cell(pr.repo_name)}: " if pr.repo_name else ""
+        title_link = (
+            f"{prefix}{escape_cell(pr.title)} #[{pr.number}]({escape_cell(pr.url)})"
+        )
 
-        author_link = f"[{pr.author_name}]({pr.author_url})" if pr.author_name else ""
+        author_link = (
+            f"[{escape_cell(pr.author_name)}]({escape_cell(pr.author_url)})"
+            if pr.author_name
+            else ""
+        )
         approvals_text = f"{pr.approvals} of {pr.reviews}" if pr.reviews > 0 else ""
 
         # Handle changes (always show for regular PRs, even if 0)
         changes_text = str(pr.changes)
 
-    row = f"| {pr.date} | {title_link} | {author_link} | {changes_text} | {approvals_text} |"
+    row = f"| {escape_cell(pr.date)} | {title_link} | {author_link} | {changes_text} | {approvals_text} |"
 
     if url_column:
         if pr.pr_body_urls_dict:
             url_links = []
             for text, url in pr.pr_body_urls_dict.items():
+                is_closed = text in pr.closed_issue_keys
+                label, href = escape_cell(text), escape_cell(url)
                 # Apply strikethrough to closed JIRA issues
-                if text in pr.closed_issue_keys:
-                    url_links.append(f"[~~{text}~~]({url})")
+                if is_closed:
+                    url_links.append(f"[~~{label}~~]({href})")
                 else:
-                    url_links.append(f"[{text}]({url})")
+                    url_links.append(f"[{label}]({href})")
             row = row + f" {' '.join(url_links)} |"
         else:
             row = row + " |"
 
     if rank_column:
-        row = row + f" {pr.rank} |"
+        row = row + f" {escape_cell(pr.rank)} |"
 
     return row
 
