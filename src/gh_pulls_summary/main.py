@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import traceback
 from typing import Any, cast
 
 import argcomplete
@@ -874,9 +875,13 @@ def main():
         sys.exit(1)
     except LocalCheckoutError as e:
         print(f"ERROR: Local checkout failed. {e}", file=sys.stderr)
+        if args.debug:
+            traceback.print_exc()
         sys.exit(1)
     except ValueError as e:
         print(f"ERROR: Invalid configuration. {e}", file=sys.stderr)
+        if args.debug:
+            traceback.print_exc()
         sys.exit(1)
 
     # Get GitHub token from args or environment
