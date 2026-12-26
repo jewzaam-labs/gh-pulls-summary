@@ -1325,6 +1325,29 @@ class TestMarkdownTableRowWithClosedIssues(unittest.TestCase):
         self.assertIn("[PROJ-1660]", row)
         self.assertNotIn("~~PROJ-1660~~", row)
 
+    @patch("gh_pulls_summary.main.traceback.print_exc")
+    @patch("gh_pulls_summary.main.sys.exit")
+    @patch("builtins.print")
+    @patch("gh_pulls_summary.main.generate_markdown_output")
+    @patch("gh_pulls_summary.main.parse_arguments")
+    def test_main_debug_prints_traceback_for_checkout_and_value_errors(
+        self, mock_parse, mock_generate, mock_print, mock_exit, mock_tb
+    ):
+        """--debug shows a traceback for LocalCheckoutError and ValueError."""
+        from gh_pulls_summary.local_checkout import LocalCheckoutError
+
+        mock_exit.side_effect = SystemExit(1)
+        for debug in (True, False):
+            for exc in (LocalCheckoutError("boom"), ValueError("bad")):
+                mock_tb.reset_mock()
+                mock_parse.return_value = Mock(
+                    owner="test", repo="test", debug=debug, output_markdown=None
+                )
+                mock_generate.side_effect = exc
+                with self.assertRaises(SystemExit):
+                    main()
+                self.assertEqual(mock_tb.called, debug)
+
 
 if __name__ == "__main__":
     unittest.main()
