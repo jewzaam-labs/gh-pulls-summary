@@ -29,9 +29,9 @@ class TestTokenNotInArgv(unittest.TestCase):
 class TestTimeouts(unittest.TestCase):
     @patch(
         "gh_pulls_summary.local_checkout.subprocess.run",
-        side_effect=subprocess.TimeoutExpired("git", 1),
+        new=MagicMock(side_effect=subprocess.TimeoutExpired("git", 1)),
     )
-    def test_timeout_becomes_checkout_error(self, _mock_run):
+    def test_timeout_becomes_checkout_error(self):
         lc = LocalCheckout("o", "r", base_dir="/tmp/t")
         with self.assertRaises(LocalCheckoutError):
             lc.ensure_clone()
