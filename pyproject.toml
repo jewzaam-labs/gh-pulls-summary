@@ -74,6 +74,7 @@ ignore = [
     "PLR0913",  # Too many arguments
     "PLR0912",  # Too many branches
     "PLR0915",  # Too many statements
+    "PLR0917",  # Too many positional parameters (signatures are public API; changing them is breaking)
     "PLR2004",  # Magic value comparison (HTTP status codes are clear)
     "N802",     # Function name should be lowercase (allow GitHub API style)
     "N806",     # Variable should be lowercase (allow constants)
