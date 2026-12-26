@@ -6,7 +6,11 @@ with local git operations using a partial clone. Blobs are fetched lazily —
 only when git show/diff actually accesses them.
 """
 
+import atexit
+import base64
 import logging
+import os
+import shutil
 import subprocess
 import tempfile
 
@@ -33,13 +37,32 @@ class LocalCheckout:
         self.owner = owner
         self.repo = repo
         self.github_token = github_token
-        self.base_dir = base_dir or tempfile.mkdtemp(prefix="gh-pulls-summary-")
+        if base_dir is None:
+            base_dir = tempfile.mkdtemp(prefix="gh-pulls-summary-")
+            # Remove the temp clone we created when the process exits.
+            atexit.register(shutil.rmtree, base_dir, ignore_errors=True)
+        self.base_dir = base_dir
         self.repo_dir = f"{self.base_dir}/{owner}-{repo}"
         self._fetched_prs: set[int] = set()
         self._fetched_bases: set[str] = set()
 
-    def _clone_url(self) -> str:
+    def _git_env(self) -> dict[str, str]:
+        """Environment passing the token to git via http.extraheader.
+
+        Keeps the token out of the clone URL, .git/config and argv.
+        """
+        env = dict(os.environ)
         if self.github_token:
+            cred = base64.b64encode(
+                f"x-access-token:{self.github_token}".encode()
+            ).decode()
+            env["GIT_CONFIG_COUNT"] = "1"
+            env["GIT_CONFIG_KEY_0"] = "http.extraheader"
+            env["GIT_CONFIG_VALUE_0"] = f"Authorization: Basic {cred}"
+        return env
+
+    def _clone_url(self, with_token: bool = True) -> str:
+        if with_token and self.github_token:
             return f"https://x-access-token:{self.github_token}@github.com/{self.owner}/{self.repo}.git"
         return f"https://github.com/{self.owner}/{self.repo}.git"
 
@@ -48,14 +71,18 @@ class LocalCheckout:
     ) -> subprocess.CompletedProcess[str]:
         cmd = ["git", *args]
         logging.debug(f"Running: {' '.join(cmd)}")
-        result = subprocess.run(
-            cmd,
-            cwd=cwd or self.repo_dir,
-            capture_output=True,
-            text=True,
-            timeout=300,
-            check=False,
-        )
+        try:
+            result = subprocess.run(
+                cmd,
+                cwd=cwd or self.repo_dir,
+                env=self._git_env(),
+                capture_output=True,
+                text=True,
+                timeout=300,
+                check=False,
+            )
+        except (subprocess.TimeoutExpired, OSError) as e:
+            raise LocalCheckoutError(f"git {args[0]} failed: {e}") from e
         if result.returncode != 0:
             logging.debug(f"git stderr: {result.stderr.strip()}")
         return result
@@ -64,21 +91,27 @@ class LocalCheckout:
         logging.info(
             f"Creating partial clone of {self.owner}/{self.repo} at {self.repo_dir}"
         )
-        result = subprocess.run(
-            [
-                "git",
-                "clone",
-                "--no-checkout",
-                "--filter=blob:none",
-                "--depth=1",
-                self._clone_url(),
-                self.repo_dir,
-            ],
-            capture_output=True,
-            text=True,
-            timeout=120,
-            check=False,
-        )
+        try:
+            result = subprocess.run(
+                [
+                    "git",
+                    "clone",
+                    "--no-checkout",
+                    "--filter=blob:none",
+                    "--depth=1",
+                    self._clone_url(with_token=False),
+                    self.repo_dir,
+                ],
+                env=self._git_env(),
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            )
+        except (subprocess.TimeoutExpired, OSError) as e:
+            raise LocalCheckoutError(
+                f"Failed to clone {self.owner}/{self.repo}: {e}"
+            ) from e
         if result.returncode != 0:
             raise LocalCheckoutError(
                 f"Failed to clone {self.owner}/{self.repo}: {result.stderr.strip()}"
@@ -140,6 +173,7 @@ class LocalCheckout:
             result = subprocess.run(
                 cmd,
                 cwd=self.repo_dir,
+                env=self._git_env(),
                 capture_output=True,
                 timeout=300,
                 check=False,
