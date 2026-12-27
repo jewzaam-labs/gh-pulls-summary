@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from gh_pulls_summary.common import PullRequestData
 from gh_pulls_summary.main import (
@@ -98,15 +98,13 @@ class TestMultiGroupUrlRegex(unittest.TestCase):
     @patch("gh_pulls_summary.main.LocalCheckout")
     @patch("gh_pulls_summary.main.fetch_pr_diff")
     @patch("gh_pulls_summary.main.fetch_pull_requests")
-    @patch("gh_pulls_summary.main.fetch_issue_events", return_value=[])
+    @patch("gh_pulls_summary.main.fetch_issue_events", new=MagicMock(return_value=[]))
     @patch(
         "gh_pulls_summary.main.fetch_user_details",
-        return_value={"name": "N", "html_url": "u"},
+        new=MagicMock(return_value={"name": "N", "html_url": "u"}),
     )
-    @patch("gh_pulls_summary.main.fetch_reviews", return_value=[])
-    def test_capture_groups_do_not_crash(
-        self, _fetch_reviews, _fetch_user, _fetch_events, mock_prs, mock_diff, mock_cls
-    ):
+    @patch("gh_pulls_summary.main.fetch_reviews", new=MagicMock(return_value=[]))
+    def test_capture_groups_do_not_crash(self, mock_prs, mock_diff, mock_cls):
         from gh_pulls_summary.local_checkout import LocalCheckoutError
 
         mock_cls.return_value.ensure_clone.side_effect = LocalCheckoutError("x")
